@@ -140,6 +140,7 @@ footer{max-width:980px;margin:0 auto;padding:0 16px 40px;font-size:12.5px;color:
 .banbar{background:var(--danger);color:#fff;text-align:center;padding:9px 14px;font-size:13.5px;font-weight:700}.mrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px}.mrow .mt{flex:1 1 200px;min-width:0;font-size:14px;overflow-wrap:anywhere}.mrow .mt small{display:block;color:var(--muted);font-size:12px}.mrow .btn{padding:6px 12px;font-size:13px}.mlist{display:flex;flex-direction:column;gap:8px;margin-top:12px}.tag.ban{background:var(--danger);color:#fff}
 .sortsel{align-self:stretch;min-height:44px;font:inherit;color:inherit;padding:0 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;flex:none}
 .bub{max-width:82%;padding:9px 13px;border-radius:16px;font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.bub.me{align-self:flex-end;background:var(--ink);color:#fff;border-bottom-right-radius:5px}.bub.you{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:5px}.bwrap{display:flex;flex-direction:column;gap:2px}.bwrap.me{align-items:flex-end}.bmeta{font-size:11.5px;color:var(--muted);display:flex;gap:8px;align-items:center}.thread{display:flex;flex-direction:column;gap:10px;max-height:56vh;overflow-y:auto;padding:4px 2px;margin:10px 0}.cform{display:flex;gap:8px;align-items:flex-end}.cform textarea{flex:1;min-height:46px;max-height:140px;resize:vertical;padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--surface);font:inherit;color:inherit}.conv{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;color:inherit}.conv .mt{flex:1;min-width:0}.conv .mt b{display:block}.conv .mt span{display:block;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.conv .cnt{background:var(--danger);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700}.safe{font-size:12.5px;color:var(--muted);margin-top:6px}
+.agree{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;font-size:14px;line-height:1.5}.agree input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:#0e1013}.agree small{display:block;margin-top:3px;color:var(--muted);font-size:12.5px;font-weight:400}
 .linkbtn{border:0;background:none;color:var(--muted);font-size:12px;cursor:pointer;padding:0;margin-left:auto}
 </style>
 <style>
@@ -828,7 +829,7 @@ async function chatView(name,my){
 let adminTab="users";
 async function adminView(my){
   if(!isStaff()){view.innerHTML=`<a class="back" href="#home">← 게임 목록</a><p class="empty">관리자만 볼 수 있어요.</p>`;return}
-  const TABS=[["users","사용자"],["reviews","후기"],["updates","소식"],["games","게임"],["reports","쪽지 신고"]];
+  const TABS=[["users","사용자"],["reviews","후기"],["updates","소식"],["games","게임"],["reports","쪽지 신고"],["blocks","차단 현황"]];
   view.innerHTML=`<div class="ph2"><h1>관리</h1></div>
     <div class="chips" id="atabs" role="group" aria-label="관리 종류">${TABS.map(([k,v])=>`<button type="button" class="chip" data-k="${k}" aria-pressed="${adminTab===k}">${v}</button>`).join("")}</div>
     <div class="mlist" id="alist"><p class="empty">불러오는 중이에요...</p></div>`;
@@ -889,6 +890,19 @@ async function adminView(my){
         const d=await sb.from("updates").delete().eq("id",b.dataset.del).select("id");
         if(d.error||!d.data||!d.data.length){alert("삭제하지 못했어요. "+(d.error?d.error.message:"권한 설정(SQL)을 확인해 주세요."));b.disabled=false;return}
         fill();
+      }));
+    }else if(adminTab==="blocks"){
+      const r=await sb.from("blocks").select("created_at, blocker_id, blocked_id, a:profiles!blocks_blocker_id_fkey(username), b:profiles!blocks_blocked_id_fkey(username, banned, is_admin, is_mod)").order("created_at",{ascending:false}).limit(500);
+      if(my!==rid)return;
+      if(r.error){box.innerHTML=`<p class="empty">불러오지 못했어요.<br>${esc(r.error.message)}<br>SQL(blocks_admin.sql)을 먼저 실행했는지 확인해 주세요.</p>`;return}
+      const cnt=new Map();
+      r.data.forEach(x=>{const c=cnt.get(x.blocked_id)||{n:0,b:x.b};c.n++;cnt.set(x.blocked_id,c)});
+      const top=[...cnt.entries()].sort((a,b)=>b[1].n-a[1].n).slice(0,10);
+      box.innerHTML=(r.data.length?`<h2 class="intro-h" style="margin:2px 0">많이 차단당한 사용자</h2>`+top.map(([id,c])=>`<div class="mrow"><span class="mt"><a class="au" href="#user-${esc(c.b?.username||"")}">${esc(c.b?.username||"?")}님</a>${c.b?.banned?` <span class="tag ban">정지</span>`:""}<small>${c.n}명에게 차단당함</small></span>${c.b&&!c.b.banned&&!c.b.is_admin&&!c.b.is_mod?`<button type="button" class="btn" data-bsender="${esc(id)}">정지하기</button>`:""}</div>`).join("")+`<h2 class="intro-h" style="margin:12px 0 2px">전체 차단 기록</h2>`+r.data.map(x=>`<div class="mrow"><span class="mt">${esc(x.a?.username||"?")}님 → ${esc(x.b?.username||"?")}님<small>${fmt(x.created_at)}</small></span></div>`).join(""):`<p class="empty">차단 기록이 없어요.</p>`);
+      box.querySelectorAll("[data-bsender]").forEach(b=>arm(b,"정지하고 게임 숨길까요?",async()=>{
+        const w=await sb.rpc("admin_set_ban",{uid:b.dataset.bsender,flag:true});
+        if(w.error){alert("처리하지 못했어요. "+w.error.message);b.disabled=false;return}
+        loaded=false;fill();
       }));
     }else if(adminTab==="reports"){
       const r=await sb.from("message_reports").select("*, s:profiles!message_reports_sender_id_fkey(username, banned, is_admin, is_mod)").order("handled",{ascending:true}).order("created_at",{ascending:false}).limit(100);
@@ -979,6 +993,7 @@ function formView(g){
     <div class="field"><span class="lab">태그 (하나 이상 골라 주세요)</span><div class="chips" id="g-tags">${TAGS.map(t=>`<button type="button" class="chip" data-t="${t}" aria-pressed="${picked.has(t)}">${t}</button>`).join("")}</div></div>
     <div class="field"><label for="g-play">웹 플레이 링크</label><input id="g-play" placeholder="https://..." value="${esc(g?.play_url)}"></div>
     <div class="field"><label for="g-exe">exe 다운로드 링크</label><input id="g-exe" placeholder="https://..." value="${esc(g?.exe_url)}"><span class="sub">https로 시작하는 링크만 등록할 수 있어요. 웹 플레이와 exe 중 하나는 꼭 넣어 주세요.</span></div>
+    ${g?"":`<label class="agree"><input type="checkbox" id="g-own"><span><b>내가 직접 만들었거나, 원작자의 허락을 받은 게임이에요.</b><small>다른 사람이 만든 게임을 허락 없이 올리면 숨김 처리되고 계정 이용이 제한될 수 있어요. 허락을 받았다면 게임 소개에 원작자와 출처를 적어 주세요.</small></span></label>`}
     <p class="err" id="err" role="alert"></p>
     <button type="button" class="btn primary" id="send" style="justify-content:center">${g?"저장하기":"올리기"}</button>
   </section>`;
@@ -992,6 +1007,8 @@ function formView(g){
     const v=i=>document.getElementById(i).value.trim();
     const name=v("g-name"), play=v("g-play"), exe=v("g-exe"), thumb=v("g-thumb");
     if(!name){err.textContent="게임 이름을 입력해 주세요.";return}
+    const own=document.getElementById("g-own");
+    if(own&&!own.checked){err.textContent="직접 만들었거나 허락받은 게임인지 확인해 주세요.";own.focus();return}
     if(!picked.size){err.textContent="태그를 하나 이상 골라 주세요.";return}
     if(!play&&!exe){err.textContent="웹 플레이 링크나 exe 링크 중 하나는 입력해 주세요.";return}
     if(play&&!isHttps(play)){err.textContent="웹 플레이 링크는 https로 시작해야 해요.";return}
